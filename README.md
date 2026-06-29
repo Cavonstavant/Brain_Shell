@@ -1,7 +1,7 @@
   <h1 align=center>Brain_Shell</h1>
   
   <h3 align="center">
-  A dynamic, highly modular Wayland desktop shell built with Quickshell and QML, tailored for Hyprland.
+  A dynamic, highly modular Wayland desktop shell built with Quickshell and QML, for Hyprland and Sway.
   </h3>
 </p>
 
@@ -219,7 +219,20 @@ Known Issues
 - **Shutdown Menu (Hyprshutdown) State:** Canceling a shutdown or logout action can sometimes leave the Hyprland session in an empty state with most applications unintentionally closed. It may also occasionally struggle to terminate all running apps smoothly.
 
 > [!WARNING]  
-> **NixOS & Flakes Support:** The current NixOS installation pipeline and Flake implementation are highly experimental and currently known to be broken. This is actively under testing and will be properly addressed in an upcoming patch. If you are on NixOS, manual configuration is currently required.
+> **NixOS & Flakes Support:** The current NixOS installation pipeline and Flake implementation are highly experimental. This is actively under testing and will be properly addressed in an upcoming patch. If you are on NixOS, manual configuration may still be required.
+
+---
+
+<h2>Sway Support</h2>
+
+Brain Shell now runs on **Sway** in addition to Hyprland. All compositor
+interaction is routed through a single abstraction layer
+(`src/services/compositor/Compositor.qml`) that detects the running compositor
+at startup and speaks `sway-ipc` (via `swaymsg`) or Hyprland IPC accordingly.
+
+See **[docs/SWAY.md](docs/SWAY.md)** for setup, the Hyprland→Sway feature map,
+and the handful of Hyprland-only features that gracefully degrade on Sway
+(screen shaders, layout names, external keybind-conflict detection).
 
 ---
 

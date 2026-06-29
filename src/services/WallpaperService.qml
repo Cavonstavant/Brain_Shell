@@ -136,32 +136,12 @@ QtObject {
         }
     }
 
-    // New function to update borders based on config provider
+    // Active-window border colour — delegated to the Compositor abstraction
+    // (Hyprland: general:col.active_border · Sway: client.focused).
     function updateBorders() {
-        // Strip '#' from the colors (assuming QML hex format #RRGGBB)
+        // Strip '#' from the colour (QML hex format #RRGGBB).
         let primary = String(Theme.active).replace('#', '')
-        
-
-        // Build command based on config provider
-        if (ShellState.configProvider === "lua") {
-            // Using hl.config with RGB strings in Lua
-            borderUpdateProc.command = [
-                "bash", "-c",
-                "hyprctl eval 'hl.config({ general = { [\"col.active_border\"] = { colors = { \"rgb(" + primary + ")\" } } } })'"
-            ]
-        } else {
-            // Using hyprctl keyword for .conf
-            borderUpdateProc.command = [
-                "bash", "-c",
-                "hyprctl keyword general:col.active_border \"rgb(" + primary + ")\""
-            ]
-        }
-        
-        borderUpdateProc.running = true
-    }
-
-    property Process borderUpdateProc: Process {
-        command: []
+        Compositor.setBorderColor(primary)
     }
 
     Component.onCompleted: {

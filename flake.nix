@@ -1,5 +1,5 @@
 {
-  description = "Brain Shell — Modular Quickshell/QML desktop shell for Hyprland";
+  description = "Brain Shell — Modular Quickshell/QML desktop shell for Hyprland & Sway";
 
   inputs = {
     nixpkgs.url = "github:nixos/nixpkgs/nixos-unstable";
@@ -12,32 +12,37 @@
         pkgs = nixpkgs.legacyPackages.${system};
 
         # ── Runtime dependencies (required at launch) ──────────────────────
+        # The wrapped `brain-shell` gets all of these on PATH, so it can drive
+        # either Hyprland (hyprctl) or Sway (swaymsg) from the same build.
         runtimeDeps = with pkgs; [
           # Core shell runtime
           quickshell
-          hyprland
-          qt6.full
+          # qt6.full was removed from nixpkgs — list the modules the QML uses.
+          qt6.qtbase
+          qt6.qtdeclarative   # QtQuick, QtQml, Controls, Layouts, Shapes
+          qt6.qt5compat       # Qt5Compat.GraphicalEffects
+          qt6.qtsvg
+          qt6.qtimageformats
+          qt6.qtmultimedia
+          qt6.qtwayland
           qt6ct
 
-          # Audio
+          # Audio (PipeWire's PulseAudio server ships inside `pipewire`)
           pipewire
-          pipewire-pulse
           wireplumber
           playerctl
           mpv-mpris
           mpd-mpris
 
-          # Network / Bluetooth
+          # Network / Bluetooth (bluetoothctl ships inside `bluez`)
           networkmanager
           bluez
-          bluez-utils
 
           # Display / input utilities
           brightnessctl
           wl-clipboard
           slurp
           xdg-user-dirs
-          xdg-desktop-portal-hyprland
 
           # System info
           upower
@@ -53,9 +58,9 @@
           # Screen recording
           wf-recorder
 
-          # Wallpaper & theming
+          # Wallpaper & theming (swww works on any wlroots compositor)
           imagemagick
-          awww
+          swww
           matugen
 
           # Clipboard integration
@@ -66,10 +71,19 @@
           envycontrol
           auto-cpufreq
 
-          # Hyprland ecosystem
+          # Hyprland stack
+          hyprland
           hyprsunset
           hyprlock
           hypridle
+          xdg-desktop-portal-hyprland
+
+          # Sway stack (provides swaymsg + idle / lock / night-light)
+          sway
+          swayidle
+          swaylock
+          wlsunset
+          xdg-desktop-portal-wlr
         ];
 
         # ── Development extras (not needed at runtime) ─────────────────────
@@ -82,7 +96,7 @@
 
         # ── Fonts ──────────────────────────────────────────────────────────
         fonts = with pkgs; [
-          (nerdfonts.override { fonts = [ "JetBrainsMono" ]; })
+          nerd-fonts.jetbrains-mono
         ];
 
         # ── The Brain Shell package ────────────────────────────────────────
@@ -111,7 +125,7 @@
           '';
 
           meta = with pkgs.lib; {
-            description  = "A modular Quickshell/QML desktop shell for Hyprland";
+            description  = "A modular Quickshell/QML desktop shell for Hyprland & Sway";
             homepage     = "https://github.com/Brainitech/Brain_Shell";
             license      = licenses.mit;
             platforms    = platforms.linux;
@@ -145,40 +159,83 @@
           '';
         };
 
-        # ── NixOS module ───────────────────────────────────────────────────
-        nixosModules.default = { config, lib, pkgs, ... }:
-          let cfg = config.programs.brain-shell;
-          in {
-            options.programs.brain-shell = {
-              enable = lib.mkEnableOption "Brain Shell desktop shell";
-
-              autostart = lib.mkOption {
-                type    = lib.types.bool;
-                default = true;
-                description = "Add brain-shell to Hyprland exec-once.";
-              };
-            };
-
-            config = lib.mkIf cfg.enable {
-              environment.systemPackages = [ brain-shell ];
-
-              wayland.windowManager.hyprland.settings = lib.mkIf cfg.autostart {
-                exec-once = [
-                  "brain-shell"
-                  "hypridle"
-                  "awww-daemon"
-                  "systemctl --user start hyprpolkitagent"
-                  "wl-paste --type text  --watch cliphist store"
-                  "wl-paste --type image --watch cliphist store"
-                ];
-              };
-            };
-          };
-
         # ── Checks (run by `nix flake check`) ─────────────────────────────
         checks = {
           build = brain-shell;
         };
       }
-    );
+    )
+    # ── System-agnostic outputs ──────────────────────────────────────────────
+    # These must live OUTSIDE eachDefaultSystem so they resolve as
+    # `homeManagerModules.default` / `nixosModules.default` (not nested per
+    # system). Each module pulls the right per-system package from `self`.
+    // {
+      # Home-Manager module — wires Brain Shell into Hyprland *or* Sway.
+      homeManagerModules.default = { config, lib, pkgs, ... }:
+        let
+          cfg = config.programs.brain-shell;
+          pkg = self.packages.${pkgs.system}.default;
+        in {
+          options.programs.brain-shell = {
+            enable = lib.mkEnableOption "Brain Shell desktop shell";
+
+            compositor = lib.mkOption {
+              type    = lib.types.enum [ "sway" "hyprland" ];
+              default = "sway";
+              description = "Which compositor Brain Shell is wired into.";
+            };
+
+            autostart = lib.mkOption {
+              type    = lib.types.bool;
+              default = true;
+              description = "Add Brain Shell and its helper daemons to the compositor autostart.";
+            };
+          };
+
+          config = lib.mkIf cfg.enable (lib.mkMerge [
+            { home.packages = [ pkg ]; }
+
+            (lib.mkIf (cfg.autostart && cfg.compositor == "hyprland") {
+              wayland.windowManager.hyprland.settings.exec-once = [
+                "${lib.getExe pkg}"
+                "${pkgs.hypridle}/bin/hypridle"
+                "${pkgs.swww}/bin/swww-daemon"
+                "systemctl --user start hyprpolkitagent"
+                "${pkgs.wl-clipboard}/bin/wl-paste --type text  --watch ${pkgs.cliphist}/bin/cliphist store"
+                "${pkgs.wl-clipboard}/bin/wl-paste --type image --watch ${pkgs.cliphist}/bin/cliphist store"
+              ];
+            })
+
+            (lib.mkIf (cfg.autostart && cfg.compositor == "sway") {
+              wayland.windowManager.sway.config.startup = [
+                { command = "${lib.getExe pkg}"; }
+                { command = "${pkgs.swww}/bin/swww-daemon"; }
+                { command = "${pkgs.swayidle}/bin/swayidle -w timeout 300 '${pkgs.swaylock}/bin/swaylock -f' before-sleep '${pkgs.swaylock}/bin/swaylock -f'"; }
+                { command = "systemctl --user start hyprpolkitagent"; }
+                { command = "${pkgs.wl-clipboard}/bin/wl-paste --type text  --watch ${pkgs.cliphist}/bin/cliphist store"; }
+                { command = "${pkgs.wl-clipboard}/bin/wl-paste --type image --watch ${pkgs.cliphist}/bin/cliphist store"; }
+              ];
+
+              # The in-shell keybind editor rewrites this file at runtime, so it
+              # must live in $HOME (writable), not the read-only Nix store.
+              wayland.windowManager.sway.extraConfig = ''
+                include ${config.home.homeDirectory}/.config/Brain_Shell/Brain_ShellKeybinds.sway
+              '';
+            })
+          ]);
+        };
+
+      # NixOS module — system-wide package install only. Autostart / keybind
+      # wiring is per-user and lives in the Home-Manager module above.
+      nixosModules.default = { config, lib, pkgs, ... }:
+        let cfg = config.programs.brain-shell;
+        in {
+          options.programs.brain-shell.enable =
+            lib.mkEnableOption "Brain Shell desktop shell (installs the package system-wide)";
+
+          config = lib.mkIf cfg.enable {
+            environment.systemPackages = [ self.packages.${pkgs.system}.default ];
+          };
+        };
+    };
 }

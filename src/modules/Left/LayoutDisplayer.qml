@@ -1,7 +1,5 @@
 import QtQuick
 import Quickshell
-import Quickshell.Io
-import Quickshell.Hyprland
 import "../../"
 
 // ─── LayoutDisplayer ────────────────────────────────────────────────────────
@@ -28,101 +26,36 @@ Item {
     implicitHeight: 26
 
     // ── State ────────────────────────────────────────────────────────────────
+    // Layout state + actions come from the Compositor abstraction so the same
+    // module works on Hyprland (dwindle/master/…) and Sway (splith/splitv/…).
 
-    property string configProvider: ShellState.configProvider
-    property string currentLayout: ""
-    property string numWindows: ""
-    property var availableLayouts: ["dwindle", "master", "monocle", "scrolling"]
+    property string currentLayout:   Compositor.layout
+    property string numWindows:      Compositor.numWindows
+    property var    availableLayouts: Compositor.layoutOptions
 
     // ── Symbol map ───────────────────────────────────────────────────────────
 
     function layoutSymbol(name) {
         switch (name.toLowerCase()) {
-            case "dwindle":  return "><"   // nf-md-view_quilt
-            case "master":   return "M"   // nf-md-view_split_vertical
-            case "monocle":  return "|"+root.numWindows+"|"  // nf-md-fullscreen
-            case "scrolling": return "<"+root.numWindows+">"  // nf-md-scroll_horizontal (hyprscroller)
-            default:         return "Unknown"  // nf-md-view_dashboard (unknown fallback)
+            // Hyprland layouts
+            case "dwindle":   return "><"
+            case "master":    return "M"
+            case "monocle":   return "|"+root.numWindows+"|"
+            case "scrolling": return "<"+root.numWindows+">"
+            // Sway layouts
+            case "splith":    return "▦"
+            case "splitv":    return "▤"
+            case "tabbed":    return "T"
+            case "stacking":  return "S"
+            default:          return "…"
         }
-    }
-
-    // ── hyprctl query ────────────────────────────────────────────────────────
-    // Runs `hyprctl -j activeworkspace` and parses `lastlayout` from the JSON.
-
-    Process {
-        id: queryProc
-
-        command: ["hyprctl", "-j", "activeworkspace"]
-        running: false
-
-        stdout: StdioCollector {
-            id: collector
-            onStreamFinished: {
-                try {
-                    const obj = JSON.parse(collector.text)
-                    if (obj && obj.tiledLayout) {
-                        root.currentLayout = obj.tiledLayout.toLowerCase()
-                        root.numWindows = obj.windows > 0 ? obj.windows.toString() : "  "
-                    } 
-                } catch (e) {
-                    // malformed JSON — keep current value
-                }
-            }
-        }
-    }
-
-    function refresh() {
-        if (!queryProc.running) queryProc.running = true
     }
 
     // ── Triggers ─────────────────────────────────────────────────────────────
 
-    Component.onCompleted: refresh()
-
-    Connections {
-        target: Hyprland
-
-        // Quickshell emits (name, data) for raw events
-        function onRawEvent(event) {
-			// console.log("RawEvent_name: "+ event.name)
-			// console.log("RawEvent_data: "+ event.data)
-            refresh()  // Refresh on every event; the proc will ignore if still running
-        }
-    }
-
-    // Safety net: catches the case where the user changes layout
-    // but no window event follows (e.g. switch layout on an empty workspace).
-    Timer {
-        interval: 4000
-        running:  true
-        repeat:   true
-        onTriggered: root.refresh()
-    }
     // ── Layout Changer ───────────────────────────────────────────────────────
-    Process {
-        id: setLayoutProc
-        running: false
-    }
-
     function cycleLayout(step) {
-        let idx = availableLayouts.indexOf(root.currentLayout)
-        if (idx === -1) idx = 0 // Fallback if unknown
-        
-        // Calculate next index (handles negative steps for right-click)
-        idx = (idx + step + availableLayouts.length) % availableLayouts.length
-        let newLayout = availableLayouts[idx]
-
-        // 1. Run the hyprctl command silently based on config style
-        if (root.configProvider === "lua") {
-            setLayoutProc.command = ["hyprctl", "eval", `hl.config({ general = { layout = "${newLayout}" } })`]
-        } else {
-            setLayoutProc.command = ["hyprctl", "keyword", "general:layout", newLayout]
-        }
-        
-        setLayoutProc.running = true
-
-        // 2. Optimistically update the UI instantly (no waiting for IPC/Timer)
-        root.currentLayout = newLayout
+        Compositor.cycleLayout(step)
     }
 
     // ── Visual ───────────────────────────────────────────────────────────────

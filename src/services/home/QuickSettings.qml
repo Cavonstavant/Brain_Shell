@@ -128,10 +128,12 @@ StatCard {
     // ─────────────────────────────────────────────────────────────────────────
     property bool nightLightOn: false
 
-    Process { id: nlCheck; command: ["bash", "-c", "pgrep -x hyprsunset"]; running: false
+    // Night-light daemon is compositor-specific (hyprsunset / wlsunset) — the
+    // binary name and args come from the Compositor abstraction.
+    Process { id: nlCheck; command: ["bash", "-c", "pgrep -x " + Compositor.nightLightProc]; running: false
         stdout: SplitParser { onRead: function(l) { if (l.trim() !== "") root.nightLightOn = true } } }
-    Process { id: nlProc; command: ["hyprsunset", "-t", "5600"]; running: false }
-    Process { id: nlKill; command: ["bash", "-c", "pkill hyprsunset"]; running: false }
+    Process { id: nlProc; command: [Compositor.nightLightProc].concat(Compositor.nightLightArgs); running: false }
+    Process { id: nlKill; command: ["bash", "-c", "pkill -x " + Compositor.nightLightProc]; running: false }
     function _nightLightToggle() {
         if (root.nightLightOn) {
             nlProc.running = false; nlKill.running = false; nlKill.running = true
@@ -440,20 +442,19 @@ StatCard {
             "hyprctl getoption general:gaps_out -j | python3 -c \"import sys,json; d=json.load(sys.stdin); print(d.get('int',10))\""]
         running: false
         stdout: SplitParser { onRead: function(l) { var v=parseInt(l.trim()); if(!isNaN(v)) root._savedGapsOut=v } }
-        onRunningChanged: if (!running) applyFocusGaps.running = true }
-    Process { id: applyFocusGaps
-        command: ["bash", "-c",
-            "hyprctl keyword general:gaps_in 0 && hyprctl keyword general:gaps_out 10"]
-        running: false; onRunningChanged: if (!running) ShellState.focusMode = true }
-    Process { id: restoreGaps; command: []; running: false
-        onRunningChanged: if (!running) ShellState.focusMode = false }
+        onRunningChanged: if (!running) { Compositor.setGaps(0, 10); ShellState.focusMode = true } }
     function _focusToggle() {
         if (ShellState.focusMode) {
-            restoreGaps.command = ["bash", "-c",
-                "hyprctl keyword general:gaps_in "  + root._savedGapsIn  +
-                " && hyprctl keyword general:gaps_out " + root._savedGapsOut]
-            restoreGaps.running = false; restoreGaps.running = true
-        } else { readGapsIn.running = false; readGapsIn.running = true }
+            // Restore saved gaps (Sway uses defaults — no getoption equivalent).
+            Compositor.setGaps(root._savedGapsIn, root._savedGapsOut)
+            ShellState.focusMode = false
+        } else if (Compositor.isHyprland) {
+            // Read current gaps first, then zero them (chain ends in readGapsOut).
+            readGapsIn.running = false; readGapsIn.running = true
+        } else {
+            Compositor.setGaps(0, 10)
+            ShellState.focusMode = true
+        }
     }
     
     Connections {
@@ -599,7 +600,7 @@ StatCard {
         caffeineCheck.running   = true
         hotspotCheck.running    = true
         airplaneCheck.running   = true
-        filterCheckProc.running = true
+        if (Compositor.supportsShaders) filterCheckProc.running = true  // Hyprland-only
         hsCfgLoadProc.running   = true
         hsIfaceProc.running     = true
         hsActiveCheckProc.running = true
@@ -842,8 +843,10 @@ StatCard {
                             }
                         }
                     }
-                    // Filter tile — opens picker, does not toggle directly
+                    // Filter tile — opens picker, does not toggle directly.
+                    // Screen shaders are a Hyprland-only feature; hidden on Sway.
                     TglBtn {
+                        visible:  Compositor.supportsShaders
                         width: tileGrid.btnW; height: tileGrid.btnH
                         on:       root.currentFilter !== ""
                         icon:     "󱡓"

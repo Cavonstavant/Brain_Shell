@@ -61,34 +61,22 @@ QtObject {
         }
     }
 
-    // ── Keybind Interception / Hyprland Submap Controller ─────────────────────
-    
-    property Process submapProcess: Process {}
+    // ── Keybind Interception / Capture-Mode Controller ───────────────────────
+    // While the user is recording a keybind, disable all normal WM binds so the
+    // combo is captured cleanly. The mechanism is compositor-specific:
+    //   Hyprland → submap "BrainShell_clean" / "reset"
+    //   Sway     → mode "BrainShell_clean" / "default"
+    // Both are handled inside the Compositor abstraction.
 
     property Connections keybindListener: Connections {
-        target: KeybindService 
-        
+        target: KeybindService
+
         function onIsCapturingChanged() {
-            if (KeybindService.isCapturing) {
-                // Enter passthrough mode (disables Hyprland binds)
-                if (configProvider === "lua") {
-                    submapProcess.command = ["hyprctl", "dispatch", "hl.dsp.submap('BrainShell_clean')"]
-                } else {
-                    submapProcess.command = ["hyprctl", "dispatch", "submap", "BrainShell_clean"]
-                }
-            } else {
-                // Exit passthrough mode (re-enables Hyprland binds)
-                if (configProvider === "lua") {
-                    submapProcess.command = ["hyprctl", "dispatch", "hl.dsp.submap('reset')"]
-                } else {
-                    submapProcess.command = ["hyprctl", "dispatch", "submap", "reset"]
-                }
-            }
-            
-            submapProcess.running = true
+            if (KeybindService.isCapturing) Compositor.enterCaptureMode()
+            else                            Compositor.exitCaptureMode()
         }
     }
-    
+
     property string configProvider: "lua"
     
     // Watch the JSON file written by the installer

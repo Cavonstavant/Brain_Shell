@@ -341,21 +341,17 @@ QtObject {
         if (root.captureTarget === "screen") {
             root._resolveAudio()
         } else if (root.captureTarget === "window") {
+            // Window geometries come from the Compositor abstraction
+            // (Hyprland: hyprctl clients · Sway: swaymsg get_tree).
             _windowPickerProc.command = [
-                "bash", "-c",
-                "hyprctl clients -j | python3 -c \"" +
-                "import sys,json; ws=json.load(sys.stdin); " +
-                "[print(str(w['at'][0])+','+str(w['at'][1])+' '+str(w['size'][0])+'x'+str(w['size'][1])) " +
-                "for w in ws if w['mapped']]\" | slurp"
+                "bash", "-c", Compositor.windowGeometriesCmd() + " | slurp"
             ]
             _windowPickerProc.running = false
             _windowPickerProc.running = true
         } else {
+            // Per-output geometries (Hyprland: monitors · Sway: get_outputs).
             _regionPickerProc.command = [
-                "bash", "-c",
-                "hyprctl monitors -j | python3 -c \"" +
-                "import sys,json; ms=json.load(sys.stdin); " +
-                "[print(str(m['x'])+','+str(m['y'])+' '+str(m['width'])+'x'+str(m['height'])) for m in ms]\" | slurp"
+                "bash", "-c", Compositor.regionGeometriesCmd() + " | slurp"
             ]
             _regionPickerProc.running = false
             _regionPickerProc.running = true
